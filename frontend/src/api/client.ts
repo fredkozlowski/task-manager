@@ -72,7 +72,7 @@ async function toApiError(res: Response): Promise<ApiError> {
  * cookie (Vite proxies /api), parses ProblemDetails on failure, and fires the on-401
  * hook. Resolves to `T` on success (or `undefined` for empty 204 responses).
  */
-export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(path, {
     ...options,
     headers: {

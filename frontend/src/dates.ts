@@ -18,7 +18,7 @@ const MONTHS = [
 ]
 
 /** Today's local calendar date as "yyyy-MM-dd" (from the local clock, no UTC shift). */
-export function todayString(): string {
+function todayString(): string {
   const now = new Date()
   const year = now.getFullYear()
   const month = String(now.getMonth() + 1).padStart(2, '0')
