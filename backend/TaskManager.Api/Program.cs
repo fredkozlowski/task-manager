@@ -51,6 +51,13 @@ if (!app.Environment.IsEnvironment("Testing"))
     SeedData.EnsureSeeded(db, scope.ServiceProvider.GetRequiredService<PasswordHasher<User>>());
 }
 
+// Outside Development, unhandled exceptions become ProblemDetails 500s (via the
+// registered ProblemDetails service) so every error shape the API emits is RFC 7807.
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler();
+}
+
 app.UseAuthentication();
 app.UseAuthorization();
 
