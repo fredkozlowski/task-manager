@@ -105,9 +105,11 @@ cookies.
   production deploy would add `AddRateLimiter` on the auth endpoints or an
   upstream throttle before anything else on this list.
 - **Server-side session revocation.** Logout clears the cookie, but a captured
-  ticket stays valid until expiry (standard for self-contained cookie auth).
-  Data-protection keys are also ephemeral, so restarting the API invalidates
-  all sessions — acceptable here, persisted keys in production.
+  ticket stays valid until expiry (standard for self-contained cookie auth) —
+  and since ASP.NET Core persists its data-protection keys in the user profile
+  by default, tickets even survive API restarts. Production would manage key
+  storage and lifetime explicitly, and add a revocation list if invalidating
+  stolen sessions mattered.
 - **Email verification / password reset.** Registration accepts a plausible
   email shape (dotted domain, no whitespace); actually proving ownership of an
   address requires an email loop, which is out of scope.
