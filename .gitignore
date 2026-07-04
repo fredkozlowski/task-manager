@@ -1,0 +1,15 @@
+# working documents — not part of the submission
+SPEC.md
+
+.DS_Store
+
+# .NET
+backend/**/bin/
+backend/**/obj/
+backend/**/app.db*
+
+# frontend
+frontend/node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
