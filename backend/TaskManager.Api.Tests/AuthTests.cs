@@ -15,7 +15,17 @@ public class AuthTests
 
         // Proves OnRedirectToLogin was overridden to a 401 (not a 302 to a login page).
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+
+        // The 401 carries a ProblemDetails JSON body (application/problem+json), so the
+        // frontend parses one consistent error shape rather than an empty response.
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsDto>(TestHelpers.Json);
+        Assert.NotNull(problem);
+        Assert.Equal(401, problem!.Status);
+        Assert.Equal("Unauthorized.", problem.Title);
     }
+
+    private record ProblemDetailsDto(string? Title, int? Status);
 
     [Fact]
     public async Task DuplicateEmailRegister_Returns409()
@@ -95,6 +105,22 @@ public class AuthTests
 
         var after = await client.GetAsync("/api/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, after.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_WithMalformedEmail_Returns401_NotValidation400()
+    {
+        using var factory = new TestAppFactory();
+        var client = factory.CreateApiClient();
+
+        // Login does no email format validation (would be a 400-vs-401 enumeration
+        // oracle). A malformed email is just an unknown account → generic 401.
+        var response = await client.PostAsJsonAsync("/api/auth/login",
+            new { email = "not-an-email", password = "password123" });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Invalid email or password", body);
     }
 
     [Fact]

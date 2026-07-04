@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { ApiError } from '../api/client'
+import { ApiError, apiErrorMessage } from '../api/client'
 
 interface AuthScreenProps {
   onLogin: (email: string, password: string) => Promise<void>
@@ -10,23 +10,24 @@ interface AuthScreenProps {
 type Mode = 'login' | 'register'
 
 function errorMessage(err: unknown, mode: Mode): string {
-  // Login: deliberately generic so the form is not an account-enumeration oracle
-  // (decision log #9). Inputs are never cleared, so the user just corrects and retries.
+  const generic = 'Something went wrong. Please try again.'
+
+  // Login: only a genuine 401 is "wrong credentials". Anything else (network, 5xx,
+  // malformed response) is a real fault and must not masquerade as a bad password.
+  // The message stays generic either way so the form is not an account-enumeration
+  // oracle (decision log #9); inputs are never cleared.
   if (mode === 'login') {
-    return err instanceof ApiError
+    return err instanceof ApiError && err.status === 401
       ? 'Invalid email or password.'
-      : 'Something went wrong. Please try again.'
+      : generic
   }
 
-  // Register: the duplicate-email message is unavoidable and accepted; surface the
-  // server's validation/conflict message so the user knows what to fix.
-  if (err instanceof ApiError) {
-    const fieldMessages = Object.values(err.fieldErrors).flat()
-    if (fieldMessages.length > 0) return fieldMessages.join(' ')
-    if (err.status === 409) return 'That email is already registered.'
-    if (err.title.length > 0) return err.title
+  // Register: the duplicate-email conflict is unavoidable and accepted; surface it
+  // explicitly, otherwise fall back to the shared field-error/title flattening.
+  if (err instanceof ApiError && err.status === 409) {
+    return 'That email is already registered.'
   }
-  return 'Something went wrong. Please try again.'
+  return apiErrorMessage(err, generic)
 }
 
 export function AuthScreen({ onLogin, onRegister }: AuthScreenProps) {

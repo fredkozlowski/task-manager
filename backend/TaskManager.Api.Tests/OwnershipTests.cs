@@ -14,8 +14,10 @@ public class OwnershipTests
 
         var userA = await factory.RegisterAsync();
 
-        // No GET single-task endpoint exists; ownership for reads is proven by the
-        // list scoping test below. Here we exercise the mutating endpoints.
+        // Reads are ownership-scoped too: GET by id for a foreign task is a 404.
+        var get = await userA.GetAsync($"/api/tasks/{task.Id}");
+        Assert.Equal(HttpStatusCode.NotFound, get.StatusCode);
+
         var put = await userA.PutAsJsonAsync($"/api/tasks/{task.Id}",
             new { title = "hijacked", dueDate = (string?)null, isCompleted = true });
         Assert.Equal(HttpStatusCode.NotFound, put.StatusCode);

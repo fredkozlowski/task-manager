@@ -5,8 +5,14 @@ namespace TaskManager.Api.Contracts;
 public record RegisterRequest
 {
     // RequiredAttribute trims + rejects empty/whitespace strings by default.
+    // [EmailAddress] alone accepts "x@y" and embedded spaces, so add a deliberately
+    // simple pattern requiring a dotted domain and no whitespace. This is a format
+    // gate, not real verification — real verification is an email confirmation loop
+    // (out of scope).
     [Required]
     [EmailAddress]
+    [RegularExpression(@"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+        ErrorMessage = "Enter a valid email address.")]
     [StringLength(256)]
     public required string Email { get; init; }
 
@@ -18,13 +24,13 @@ public record RegisterRequest
 
 public record LoginRequest
 {
+    // Only [Required] here — deliberately no format/length checks. Validating login
+    // input shape would create a 400-vs-401 oracle (a well-formed unknown email 401s,
+    // a malformed one 400s) that leaks nothing useful to a legitimate user.
     [Required]
-    [EmailAddress]
-    [StringLength(256)]
     public required string Email { get; init; }
 
     [Required]
-    [StringLength(128, MinimumLength = 1)]
     public required string Password { get; init; }
 }
 

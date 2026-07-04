@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 
 namespace TaskManager.Api.Tests;
 
@@ -46,9 +47,7 @@ public class BehaviorTests
 
         var active = await client.CreateTaskAsync("Active one");
         var toComplete = await client.CreateTaskAsync("Completed one");
-        var complete = await client.PutAsJsonAsync($"/api/tasks/{toComplete.Id}",
-            new { title = toComplete.Title, dueDate = (string?)null, isCompleted = true });
-        complete.EnsureSuccessStatusCode();
+        await client.CompleteTaskAsync(toComplete);
 
         var all = await client.ListTasksAsync("?status=all");
         Assert.Equal(2, all.Count);
@@ -93,9 +92,7 @@ public class BehaviorTests
         var future = await client.CreateTaskAsync("Future", dueDate: "2999-01-01");
         var past = await client.CreateTaskAsync("Past", dueDate: "2000-01-01");
         var doneTask = await client.CreateTaskAsync("Done", dueDate: "1999-01-01");
-        var done = await client.PutAsJsonAsync($"/api/tasks/{doneTask.Id}",
-            new { title = doneTask.Title, dueDate = "1999-01-01", isCompleted = true });
-        done.EnsureSuccessStatusCode();
+        await client.CompleteTaskAsync(doneTask);
 
         var tasks = await client.ListTasksAsync("?sort=dueDate");
 
@@ -116,9 +113,7 @@ public class BehaviorTests
         var second = await client.CreateTaskAsync("Second");
         await Task.Delay(10);
         var thirdTask = await client.CreateTaskAsync("Third-completed");
-        var complete = await client.PutAsJsonAsync($"/api/tasks/{thirdTask.Id}",
-            new { title = thirdTask.Title, dueDate = (string?)null, isCompleted = true });
-        complete.EnsureSuccessStatusCode();
+        await client.CompleteTaskAsync(thirdTask);
 
         var tasks = await client.ListTasksAsync("?sort=createdAt");
 
@@ -137,5 +132,62 @@ public class BehaviorTests
 
         Assert.Single(tasks);
         Assert.Equal("2026-03-09", tasks[0].DueDate);
+    }
+
+    [Fact]
+    public async Task GetById_ReturnsOwnTask()
+    {
+        using var factory = new TestAppFactory();
+        var client = await factory.RegisterAsync();
+        var created = await client.CreateTaskAsync("Fetch me", dueDate: "2026-05-01");
+
+        var response = await client.GetAsync($"/api/tasks/{created.Id}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var fetched = await response.Content.ReadFromJsonAsync<TaskDto>(TestHelpers.Json);
+        Assert.NotNull(fetched);
+        Assert.Equal(created.Id, fetched!.Id);
+        Assert.Equal("Fetch me", fetched.Title);
+        Assert.Equal("2026-05-01", fetched.DueDate);
+    }
+
+    [Fact]
+    public async Task GetById_SoftDeletedOwnTask_Returns404()
+    {
+        using var factory = new TestAppFactory();
+        var client = await factory.RegisterAsync();
+        var created = await client.CreateTaskAsync("Soon gone");
+
+        var delete = await client.DeleteAsync($"/api/tasks/{created.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
+
+        var response = await client.GetAsync($"/api/tasks/{created.Id}");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task CreatedAt_SerializesAsUtcZ_FromBothPostAndGet()
+    {
+        using var factory = new TestAppFactory();
+        var client = await factory.RegisterAsync();
+
+        // POST response body.
+        var postResponse = await client.PostAsJsonAsync("/api/tasks",
+            new { title = "Timestamped", dueDate = (string?)null });
+        postResponse.EnsureSuccessStatusCode();
+        var postDoc = JsonDocument.Parse(await postResponse.Content.ReadAsStringAsync());
+        var postCreatedAt = postDoc.RootElement.GetProperty("createdAt").GetString();
+
+        // GET (list) reads the value back from SQLite.
+        var listResponse = await client.GetAsync("/api/tasks");
+        listResponse.EnsureSuccessStatusCode();
+        var listDoc = JsonDocument.Parse(await listResponse.Content.ReadAsStringAsync());
+        var getCreatedAt = listDoc.RootElement[0].GetProperty("createdAt").GetString();
+
+        // Both emit the same UTC 'Z' form — no drift between fresh-write and read-back.
+        Assert.NotNull(postCreatedAt);
+        Assert.EndsWith("Z", postCreatedAt);
+        Assert.NotNull(getCreatedAt);
+        Assert.EndsWith("Z", getCreatedAt);
     }
 }

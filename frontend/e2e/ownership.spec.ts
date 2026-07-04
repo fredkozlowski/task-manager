@@ -17,9 +17,9 @@ test('user B never sees user A tasks and cannot mutate them (404)', async ({ bro
     await addTask(pageA, 'A private task two')
 
     // Read A's real task ids from A's own session (A's cookies ride A's request context).
-    const listRes = await contextA.request.get(
-      'http://localhost:5173/api/tasks?status=all&sort=dueDate',
-    )
+    // Relative path resolves against the config baseURL, which Playwright merges into
+    // each context's request context.
+    const listRes = await contextA.request.get('/api/tasks?status=all&sort=dueDate')
     expect(listRes.ok()).toBeTruthy()
     const aTasks = (await listRes.json()) as { id: number; title: string }[]
     expect(aTasks.length).toBe(2)
@@ -34,19 +34,17 @@ test('user B never sees user A tasks and cannot mutate them (404)', async ({ bro
 
     // B's direct API calls against A's task ids (riding B's cookies) return 404.
     for (const id of aTaskIds) {
-      const putRes = await contextB.request.put(`http://localhost:5173/api/tasks/${id}`, {
+      const putRes = await contextB.request.put(`/api/tasks/${id}`, {
         data: { title: 'hijacked', dueDate: null, isCompleted: true },
       })
       expect(putRes.status()).toBe(404)
 
-      const delRes = await contextB.request.delete(`http://localhost:5173/api/tasks/${id}`)
+      const delRes = await contextB.request.delete(`/api/tasks/${id}`)
       expect(delRes.status()).toBe(404)
     }
 
     // A's tasks are untouched from A's side.
-    const recheck = await contextA.request.get(
-      'http://localhost:5173/api/tasks?status=all&sort=dueDate',
-    )
+    const recheck = await contextA.request.get('/api/tasks?status=all&sort=dueDate')
     const aTasksAfter = (await recheck.json()) as { id: number }[]
     expect(aTasksAfter.length).toBe(2)
   } finally {

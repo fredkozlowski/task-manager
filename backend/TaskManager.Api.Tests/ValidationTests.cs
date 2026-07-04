@@ -53,14 +53,17 @@ public class ValidationTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
-    [Fact]
-    public async Task Register_RejectsInvalidEmailFormat()
+    [Theory]
+    [InlineData("not-an-email")]  // no @ at all
+    [InlineData("x@y")]           // no dotted domain — [EmailAddress] accepts this, the regex rejects it
+    [InlineData("a b@c d")]       // embedded whitespace
+    public async Task Register_RejectsInvalidEmailFormat(string email)
     {
         using var factory = new TestAppFactory();
         var client = factory.CreateApiClient();
 
         var response = await client.PostAsJsonAsync("/api/auth/register",
-            new { email = "not-an-email", password = "password123" });
+            new { email, password = "password123" });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }

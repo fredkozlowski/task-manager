@@ -1,13 +1,18 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Task } from '../types'
-import { ApiError, tasksApi } from '../api/client'
+import { ApiError, apiErrorMessage, tasksApi } from '../api/client'
+
+// Same guard as the add form: a due date must be a bare yyyy-MM-dd calendar date.
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
 interface TaskEditFormProps {
   task: Task
   /** Called after a successful save so the parent can leave edit mode and refetch. */
   onSaved: () => void
   onCancel: () => void
+  /** Called when the task no longer exists (404): the parent exits edit + surfaces a notice. */
+  onMissing: () => void
 }
 
 /**
@@ -16,7 +21,7 @@ interface TaskEditFormProps {
  * construction — no effect syncing needed. Field state never leaves this component;
  * only the onSaved signal flows up.
  */
-export function TaskEditForm({ task, onSaved, onCancel }: TaskEditFormProps) {
+export function TaskEditForm({ task, onSaved, onCancel, onMissing }: TaskEditFormProps) {
   const [title, setTitle] = useState(task.title)
   const [dueDate, setDueDate] = useState(task.dueDate ?? '')
   const [error, setError] = useState<string | null>(null)
@@ -26,6 +31,11 @@ export function TaskEditForm({ task, onSaved, onCancel }: TaskEditFormProps) {
     const trimmed = title.trim()
     if (trimmed.length === 0) {
       setError('Title is required.')
+      return
+    }
+
+    if (dueDate !== '' && !ISO_DATE.test(dueDate)) {
+      setError('Enter the date as YYYY-MM-DD.')
       return
     }
 
@@ -39,12 +49,13 @@ export function TaskEditForm({ task, onSaved, onCancel }: TaskEditFormProps) {
       })
       onSaved()
     } catch (err) {
-      if (err instanceof ApiError) {
-        const fieldMessages = Object.values(err.fieldErrors).flat()
-        setError(fieldMessages.length > 0 ? fieldMessages.join(' ') : err.title)
-      } else {
-        setError('Could not save changes. Please try again.')
+      // The task was deleted out from under this edit: don't render "Not Found" in the
+      // form — hand off to the parent to exit edit mode and surface a clear notice.
+      if (err instanceof ApiError && err.status === 404) {
+        onMissing()
+        return
       }
+      setError(apiErrorMessage(err, 'Could not save changes. Please try again.'))
     } finally {
       setSaving(false)
     }

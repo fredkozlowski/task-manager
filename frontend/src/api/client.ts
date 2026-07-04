@@ -48,6 +48,11 @@ async function toApiError(res: Response): Promise<ApiError> {
       const errors = body.errors
       if (isRecord(errors)) {
         for (const [field, messages] of Object.entries(errors)) {
+          // Skip JSON-binding internals ('$'-prefixed paths, the synthetic 'request'
+          // key). Those carry raw deserializer text, not user-facing field errors; if
+          // that leaves no field errors we keep the (generic) title as-is and let the
+          // form's own validation/fallback handle it.
+          if (field.startsWith('$') || field === 'request') continue
           if (Array.isArray(messages)) {
             const strings = messages.filter((m): m is string => typeof m === 'string')
             if (strings.length > 0) fieldErrors[field] = strings
@@ -90,6 +95,20 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
 
   const text = await res.text()
   return (text.length > 0 ? JSON.parse(text) : undefined) as T
+}
+
+/**
+ * Flattens an error into a user-facing message: server-side field errors joined,
+ * else the ProblemDetails title, else the caller's fallback (used for non-ApiError
+ * failures and titleless errors). One place so every form renders errors the same way.
+ */
+export function apiErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    const fieldMessages = Object.values(err.fieldErrors).flat()
+    if (fieldMessages.length > 0) return fieldMessages.join(' ')
+    if (err.title.length > 0) return err.title
+  }
+  return fallback
 }
 
 export interface CredentialsInput {

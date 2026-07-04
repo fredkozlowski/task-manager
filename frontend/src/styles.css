@@ -492,11 +492,19 @@ select:focus {
 
 /* ---------- Toast ---------- */
 
-.toast {
+/* Toasts stack bottom-center, newest at the bottom. */
+.toast-stack {
   position: fixed;
   left: 50%;
   bottom: var(--space-5);
   transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  z-index: 10;
+}
+
+.toast {
   display: flex;
   align-items: center;
   gap: var(--space-4);

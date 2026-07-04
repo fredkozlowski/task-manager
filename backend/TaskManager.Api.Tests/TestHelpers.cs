@@ -37,6 +37,14 @@ public static class TestHelpers
         return task!;
     }
 
+    // Marks an existing task completed via PUT, preserving its title and due date.
+    public static async Task CompleteTaskAsync(this HttpClient client, TaskDto task)
+    {
+        var response = await client.PutAsJsonAsync($"/api/tasks/{task.Id}",
+            new { title = task.Title, dueDate = task.DueDate, isCompleted = true });
+        response.EnsureSuccessStatusCode();
+    }
+
     public static async Task<List<TaskDto>> ListTasksAsync(this HttpClient client, string query = "")
     {
         var response = await client.GetAsync($"/api/tasks{query}");

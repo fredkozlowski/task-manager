@@ -27,35 +27,48 @@ const SORT_OPTIONS: { value: TaskSort; label: string }[] = [
   { value: 'createdAt', label: 'Created' },
 ]
 
+// At most this many toasts are visible at once; older ones drop off the top.
+const MAX_TOASTS = 3
+
 export function TasksScreen({ user, onLogout }: TasksScreenProps) {
   const [tasks, setTasks] = useState<Task[]>([])
   const [status, setStatus] = useState<TaskStatus>('all')
   const [sort, setSort] = useState<TaskSort>('dueDate')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [toast, setToast] = useState<ToastState | null>(null)
+  const [toasts, setToasts] = useState<ToastState[]>([])
 
   const toastId = useRef(0)
   const showToast = useCallback((payload: ToastPayload) => {
     toastId.current += 1
-    setToast({ ...payload, id: toastId.current })
+    const id = toastId.current
+    // Append, then cap: multiple undo toasts coexist (deleting B during A's undo
+    // window keeps both), but only the newest MAX_TOASTS stay visible.
+    setToasts((current) => [...current, { ...payload, id }].slice(-MAX_TOASTS))
   }, [])
-  const dismissToast = useCallback(() => {
-    setToast(null)
+  const dismissToast = useCallback((id: number) => {
+    setToasts((current) => current.filter((toast) => toast.id !== id))
   }, [])
+
+  // A monotonic sequence number guards against out-of-order responses: a slow list
+  // fetch (e.g. an older filter/sort) must never overwrite a newer one's result.
+  const loadSeq = useRef(0)
 
   // Server is the source of truth: every mutation is followed by a refetch, so the
   // active filter and sort can never drift out of sync with what is displayed.
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current
     setLoading(true)
     setError(null)
     try {
       const data = await tasksApi.list(status, sort)
+      if (seq !== loadSeq.current) return // a newer load started; ignore this result
       setTasks(data)
     } catch {
+      if (seq !== loadSeq.current) return
       setError('We could not load your tasks. Please try again.')
     } finally {
-      setLoading(false)
+      if (seq === loadSeq.current) setLoading(false)
     }
   }, [status, sort])
 
@@ -77,8 +90,8 @@ export function TasksScreen({ user, onLogout }: TasksScreenProps) {
   )
 
   const handleUndo = useCallback(
-    async (taskId: number) => {
-      setToast(null)
+    async (taskId: number, id: number) => {
+      dismissToast(id)
       try {
         await tasksApi.restore(taskId)
         await load()
@@ -86,7 +99,7 @@ export function TasksScreen({ user, onLogout }: TasksScreenProps) {
         showToast({ variant: 'error', message: 'Could not restore the task.' })
       }
     },
-    [load, showToast],
+    [load, showToast, dismissToast],
   )
 
   const handleLogout = useCallback(() => {
@@ -186,16 +199,23 @@ export function TasksScreen({ user, onLogout }: TasksScreenProps) {
         {content}
       </main>
 
-      {toast !== null && (
-        <Toast
-          key={toast.id}
-          variant={toast.variant}
-          message={toast.message}
-          onDismiss={dismissToast}
-          onUndo={
-            toast.variant === 'undo' ? () => void handleUndo(toast.taskId) : undefined
-          }
-        />
+      {toasts.length > 0 && (
+        <div className="toast-stack">
+          {toasts.map((toast) => (
+            <Toast
+              key={toast.id}
+              id={toast.id}
+              variant={toast.variant}
+              message={toast.message}
+              onDismiss={dismissToast}
+              onUndo={
+                toast.variant === 'undo'
+                  ? () => void handleUndo(toast.taskId, toast.id)
+                  : undefined
+              }
+            />
+          ))}
+        </div>
       )}
     </div>
   )

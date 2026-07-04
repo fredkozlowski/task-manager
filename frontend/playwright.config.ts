@@ -2,8 +2,9 @@ import { defineConfig, devices } from '@playwright/test'
 
 // The e2e suite drives the real app end to end. `npm run e2e` must work cold, so
 // the webServer array boots BOTH servers: the ASP.NET backend on 5177 and Vite on
-// 5173. When those are already running locally (the common dev case), Playwright
-// reuses them instead of spawning duplicates (reuseExistingServer: true).
+// 5173. Locally (the common dev case) it reuses already-running servers; in CI it
+// never does, so a stale process can't mask a broken cold boot (reuseExistingServer:
+// !process.env.CI).
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -26,13 +27,13 @@ export default defineConfig({
       command: 'dotnet run',
       cwd: '../backend/TaskManager.Api',
       url: 'http://localhost:5177/api/auth/me',
-      reuseExistingServer: true,
+      reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },
     {
       command: 'npm run dev',
       url: 'http://localhost:5173',
-      reuseExistingServer: true,
+      reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },
   ],

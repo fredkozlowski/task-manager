@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using TaskManager.Api.Auth;
 using TaskManager.Api.Contracts;
 using TaskManager.Api.Data;
 using TaskManager.Api.Models;
@@ -17,6 +18,13 @@ public class AuthController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly PasswordHasher<User> _passwordHasher;
+
+    // Precomputed hash of a throwaway password, verified against when the account
+    // does not exist so login response time does not reveal whether an email is
+    // registered (timing-based account enumeration).
+    private static readonly User DummyUser = new() { Email = string.Empty, PasswordHash = string.Empty };
+    private static readonly string DummyHash =
+        new PasswordHasher<User>().HashPassword(DummyUser, "Xq7!v2Lm_9pR@w4Zt6-timing");
 
     public AuthController(AppDbContext db, PasswordHasher<User> passwordHasher)
     {
@@ -32,13 +40,11 @@ public class AuthController : ControllerBase
     {
         var email = NormalizeEmail(request.Email);
 
+        // Fast path: cheap existence check for the common duplicate case.
         var exists = await _db.Users.AnyAsync(u => u.Email == email);
         if (exists)
         {
-            return Problem(
-                title: "Email already registered.",
-                detail: "An account with this email already exists.",
-                statusCode: StatusCodes.Status409Conflict);
+            return DuplicateEmail();
         }
 
         var user = new User
@@ -50,7 +56,16 @@ public class AuthController : ControllerBase
         user.PasswordHash = _passwordHasher.HashPassword(user, request.Password);
 
         _db.Users.Add(user);
-        await _db.SaveChangesAsync();
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            // Two concurrent registrations for the same email race past the AnyAsync
+            // check; the unique index rejects the loser. Answer with the same 409.
+            return DuplicateEmail();
+        }
 
         await SignInAsync(user);
 
@@ -66,6 +81,9 @@ public class AuthController : ControllerBase
         // Generic failure: never reveal whether the account exists.
         if (user is null)
         {
+            // Burn an equivalent password verification so an unknown account takes the
+            // same time as a known one — no timing-based account enumeration oracle.
+            _passwordHasher.VerifyHashedPassword(DummyUser, DummyHash, request.Password);
             return InvalidCredentials();
         }
 
@@ -97,20 +115,29 @@ public class AuthController : ControllerBase
     [HttpGet("me")]
     public async Task<IActionResult> Me()
     {
-        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (userId is null || !int.TryParse(userId, out var id))
+        if (User.GetUserId() is not int userId)
         {
             return Unauthorized();
         }
 
-        var user = await _db.Users.FindAsync(id);
-        if (user is null)
+        // Confirm the account still exists without materializing the full entity.
+        var email = await _db.Users
+            .Where(u => u.Id == userId)
+            .Select(u => u.Email)
+            .SingleOrDefaultAsync();
+        if (email is null)
         {
             return Unauthorized();
         }
 
-        return Ok(new UserResponse(user.Email));
+        return Ok(new UserResponse(email));
     }
+
+    private IActionResult DuplicateEmail() =>
+        Problem(
+            title: "Email already registered.",
+            detail: "An account with this email already exists.",
+            statusCode: StatusCodes.Status409Conflict);
 
     private IActionResult InvalidCredentials() =>
         Problem(

@@ -24,19 +24,14 @@ builder.Services
         options.ExpireTimeSpan = TimeSpan.FromDays(7);
         options.SlidingExpiration = true;
 
-        // This is an API, not an HTML app: answer with status codes, never redirects.
+        // This is an API, not an HTML app: answer with a ProblemDetails JSON body and
+        // the right status code, never a redirect to a login page.
         options.Events = new CookieAuthenticationEvents
         {
             OnRedirectToLogin = context =>
-            {
-                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                return Task.CompletedTask;
-            },
+                WriteProblem(context.Response, StatusCodes.Status401Unauthorized, "Unauthorized."),
             OnRedirectToAccessDenied = context =>
-            {
-                context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                return Task.CompletedTask;
-            },
+                WriteProblem(context.Response, StatusCodes.Status403Forbidden, "Forbidden."),
         };
     });
 
@@ -62,6 +57,22 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+// Writes a minimal RFC 7807 ProblemDetails body for the cookie auth events, so an
+// unauthenticated/forbidden API call gets JSON (application/problem+json), not a redirect.
+static Task WriteProblem(HttpResponse response, int statusCode, string title)
+{
+    response.StatusCode = statusCode;
+    var problem = new Microsoft.AspNetCore.Mvc.ProblemDetails
+    {
+        Title = title,
+        Status = statusCode,
+    };
+    return response.WriteAsJsonAsync(
+        problem,
+        options: (System.Text.Json.JsonSerializerOptions?)null,
+        contentType: "application/problem+json");
+}
 
 // Test host hook for WebApplicationFactory<Program>.
 public partial class Program

@@ -43,22 +43,25 @@ export function useSession(): Session {
     }
   }, [])
 
-  // The auth endpoints set the session cookie; we then read /me for the canonical
-  // user shape. This keeps the client independent of whether login/register echo a
-  // body, and stays consistent with the app's "server is the source of truth" stance.
+  // login/register both return the authenticated UserResponse, so set the user
+  // straight from the POST body — no second /me round-trip (and a failed login/register
+  // rejects here, so its error is never mislabeled as a failed session restore).
   const login = useCallback(async (email: string, password: string) => {
-    await authApi.login({ email, password })
-    setUser(await authApi.me())
+    setUser(await authApi.login({ email, password }))
   }, [])
 
   const register = useCallback(async (email: string, password: string) => {
-    await authApi.register({ email, password })
-    setUser(await authApi.me())
+    setUser(await authApi.register({ email, password }))
   }, [])
 
   const logout = useCallback(async () => {
-    await authApi.logout()
-    setUser(null)
+    // Always drop the local session, even if the server call fails: the user must
+    // never be trapped signed-in. The cookie simply expires server-side.
+    try {
+      await authApi.logout()
+    } finally {
+      setUser(null)
+    }
   }, [])
 
   return { user, loading, login, register, logout }

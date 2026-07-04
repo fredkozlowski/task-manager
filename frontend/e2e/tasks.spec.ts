@@ -145,6 +145,46 @@ test('deleting a task shows an undo toast and Undo brings it back', async ({ pag
   await expect(taskRow(page, 'Deletable task')).toBeVisible()
 })
 
+test('two quick deletes leave both undo toasts stacked', async ({ page }) => {
+  await addTask(page, 'First to delete')
+  await addTask(page, 'Second to delete')
+
+  // Delete both in quick succession (well within the 5s undo window).
+  await taskRow(page, 'First to delete').getByRole('button', { name: 'Delete' }).click()
+  await expect(taskRow(page, 'First to delete')).toHaveCount(0)
+  await taskRow(page, 'Second to delete').getByRole('button', { name: 'Delete' }).click()
+  await expect(taskRow(page, 'Second to delete')).toHaveCount(0)
+
+  // Both undo toasts coexist — deleting the second did not evict the first.
+  const undoToasts = page.getByRole('status').filter({ hasText: 'Deleted' })
+  await expect(undoToasts).toHaveCount(2)
+  await expect(undoToasts.filter({ hasText: 'First to delete' })).toBeVisible()
+  await expect(undoToasts.filter({ hasText: 'Second to delete' })).toBeVisible()
+})
+
+test('editing a task deleted out-of-band surfaces a clear notice', async ({ page }) => {
+  await addTask(page, 'Edit me then vanish')
+
+  const row = taskRow(page, 'Edit me then vanish')
+  await row.getByRole('button', { name: 'Edit' }).click()
+  await expect(editForm(page)).toBeVisible()
+
+  // Soft-delete the task from the same session while its edit form is open.
+  const listRes = await page.request.get('/api/tasks?status=all&sort=dueDate')
+  const tasks = (await listRes.json()) as { id: number; title: string }[]
+  const target = tasks.find((t) => t.title === 'Edit me then vanish')
+  expect(target).toBeDefined()
+  const del = await page.request.delete(`/api/tasks/${target!.id}`)
+  expect(del.status()).toBe(204)
+
+  // Saving now 404s: the form exits and a "no longer exists" notice appears.
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(
+    page.getByRole('status').filter({ hasText: 'This task no longer exists.' }),
+  ).toBeVisible()
+  await expect(editForm(page)).toHaveCount(0)
+})
+
 test('letting the undo toast auto-expire keeps the task deleted', async ({ page }) => {
   await addTask(page, 'Permanently gone')
 

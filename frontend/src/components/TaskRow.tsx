@@ -45,6 +45,12 @@ export function TaskRow({ task, onChanged, onDelete, onError }: TaskRowProps) {
             onChanged()
           }}
           onCancel={() => setEditing(false)}
+          onMissing={() => {
+            // The task was deleted elsewhere: leave edit mode, tell the user, refetch.
+            setEditing(false)
+            onError('This task no longer exists.')
+            onChanged()
+          }}
         />
       </li>
     )

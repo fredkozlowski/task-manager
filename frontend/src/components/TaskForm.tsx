@@ -1,6 +1,10 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { ApiError, tasksApi } from '../api/client'
+import { apiErrorMessage, tasksApi } from '../api/client'
+
+// A due date must be a bare calendar date (yyyy-MM-dd). The native date input yields
+// this shape, but guard against a manually-typed/malformed value before submit.
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
 interface TaskFormProps {
   /** Called after a successful create so the parent can refetch the list. */
@@ -21,6 +25,11 @@ export function TaskForm({ onCreated }: TaskFormProps) {
       return
     }
 
+    if (dueDate !== '' && !ISO_DATE.test(dueDate)) {
+      setError('Enter the date as YYYY-MM-DD.')
+      return
+    }
+
     setError(null)
     setSubmitting(true)
     try {
@@ -31,12 +40,7 @@ export function TaskForm({ onCreated }: TaskFormProps) {
       onCreated()
     } catch (err) {
       // Server-side rejection: keep the input, show the message.
-      if (err instanceof ApiError) {
-        const fieldMessages = Object.values(err.fieldErrors).flat()
-        setError(fieldMessages.length > 0 ? fieldMessages.join(' ') : err.title)
-      } else {
-        setError('Could not add the task. Please try again.')
-      }
+      setError(apiErrorMessage(err, 'Could not add the task. Please try again.'))
     } finally {
       setSubmitting(false)
     }

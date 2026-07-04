@@ -45,7 +45,7 @@ namespace TaskManager.Api.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("UserId", "DeletedAt");
 
                     b.ToTable("Tasks");
                 });

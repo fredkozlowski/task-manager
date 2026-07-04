@@ -1,7 +1,7 @@
-using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using TaskManager.Api.Auth;
 using TaskManager.Api.Contracts;
 using TaskManager.Api.Data;
 using TaskManager.Api.Models;
@@ -20,18 +20,23 @@ public class TasksController : ControllerBase
         _db = db;
     }
 
-    private int CurrentUserId =>
-        int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-
     private static TaskResponse ToResponse(TaskItem t) =>
         new(t.Id, t.Title, t.DueDate, t.IsCompleted, t.CreatedAt);
+
+    // The owned-active-task lookup shared by GetById/Update/Delete. Restore keeps its
+    // own query (it deliberately looks past the soft-delete filter).
+    private Task<TaskItem?> FindOwnedTaskAsync(int id, int userId) =>
+        _db.Tasks.SingleOrDefaultAsync(t => t.Id == id && t.UserId == userId && t.DeletedAt == null);
 
     [HttpGet]
     public async Task<IActionResult> List(
         [FromQuery] TaskStatusFilter status = TaskStatusFilter.All,
         [FromQuery] TaskSort sort = TaskSort.DueDate)
     {
-        var userId = CurrentUserId;
+        if (User.GetUserId() is not int userId)
+        {
+            return Unauthorized();
+        }
 
         // Every task query is scoped to the caller and excludes soft-deleted rows.
         var query = _db.Tasks.Where(t => t.UserId == userId && t.DeletedAt == null);
@@ -57,16 +62,42 @@ public class TasksController : ControllerBase
                 .ThenBy(t => t.CreatedAt),
         };
 
-        var tasks = await query.Select(t => ToResponse(t)).ToListAsync();
+        // Project in the query so EF selects only these columns server-side, with no
+        // change tracking (a ToResponse method call would force client evaluation).
+        var tasks = await query
+            .Select(t => new TaskResponse(t.Id, t.Title, t.DueDate, t.IsCompleted, t.CreatedAt))
+            .ToListAsync();
         return Ok(tasks);
+    }
+
+    [HttpGet("{id:int}")]
+    public async Task<IActionResult> GetById(int id)
+    {
+        if (User.GetUserId() is not int userId)
+        {
+            return Unauthorized();
+        }
+
+        var task = await FindOwnedTaskAsync(id, userId);
+        if (task is null)
+        {
+            return NotFound();
+        }
+
+        return Ok(ToResponse(task));
     }
 
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateTaskRequest request)
     {
+        if (User.GetUserId() is not int userId)
+        {
+            return Unauthorized();
+        }
+
         var task = new TaskItem
         {
-            UserId = CurrentUserId,
+            UserId = userId,
             Title = request.Title.Trim(),
             DueDate = request.DueDate,
             IsCompleted = false,
@@ -76,16 +107,18 @@ public class TasksController : ControllerBase
         _db.Tasks.Add(task);
         await _db.SaveChangesAsync();
 
-        return CreatedAtAction(nameof(List), new { id = task.Id }, ToResponse(task));
+        return CreatedAtAction(nameof(GetById), new { id = task.Id }, ToResponse(task));
     }
 
     [HttpPut("{id:int}")]
     public async Task<IActionResult> Update(int id, [FromBody] UpdateTaskRequest request)
     {
-        var userId = CurrentUserId;
-        var task = await _db.Tasks
-            .SingleOrDefaultAsync(t => t.Id == id && t.UserId == userId && t.DeletedAt == null);
+        if (User.GetUserId() is not int userId)
+        {
+            return Unauthorized();
+        }
 
+        var task = await FindOwnedTaskAsync(id, userId);
         if (task is null)
         {
             return NotFound();
@@ -102,10 +135,12 @@ public class TasksController : ControllerBase
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id)
     {
-        var userId = CurrentUserId;
-        var task = await _db.Tasks
-            .SingleOrDefaultAsync(t => t.Id == id && t.UserId == userId && t.DeletedAt == null);
+        if (User.GetUserId() is not int userId)
+        {
+            return Unauthorized();
+        }
 
+        var task = await FindOwnedTaskAsync(id, userId);
         if (task is null)
         {
             return NotFound();
@@ -121,7 +156,10 @@ public class TasksController : ControllerBase
     [HttpPost("{id:int}/restore")]
     public async Task<IActionResult> Restore(int id)
     {
-        var userId = CurrentUserId;
+        if (User.GetUserId() is not int userId)
+        {
+            return Unauthorized();
+        }
 
         // The one endpoint that looks past the soft-delete filter: match any own
         // row. Foreign or missing → 404; restoring an active own task → 200 idempotent.
