@@ -137,8 +137,10 @@ prove the calendar date never shifts.
 
 ## How this was built
 
-I drove this with an AI-assisted workflow (Claude Code) and treated it the way
-I'd run a small team: wrote a spec with every product and architecture decision
+I drove this with an AI-assisted workflow (Claude Code: Claude Fable 5
+orchestrating and reviewing, Claude Opus 4.8 subagents doing the
+implementation, at high reasoning effort) and treated it the way I'd run a
+small team: wrote a spec with every product and architecture decision
 before any code; had implementation done against that spec; then verified
 adversarially rather than trusting the output. Concretely: 8 independent
 review passes over the finished code (line-by-line, contract audit, cross-file
