@@ -38,7 +38,7 @@ same-origin and CORS never comes into play.
 cd backend
 dotnet test
 
-# End-to-end tests (17) — real Chromium; boots both servers itself
+# End-to-end tests (19) — real Chromium; boots both servers itself
 cd frontend
 npm install
 npx playwright install chromium   # first time only
@@ -52,9 +52,10 @@ emails, short passwords). They run through the full HTTP pipeline against real
 SQLite (a held-open in-memory connection per test), not a mocked or relaxed
 provider. The e2e suite drives every user flow in a real browser, sad paths
 included: wrong password, duplicate email, empty title (input preserved),
-editing a task deleted from another session, undo, and a two-context
+editing a task deleted from another session, undo, a two-context
 ownership-isolation test that probes the API directly with the second user's
-cookies.
+cookies, and a timezone pair that renders due dates at UTC+14 and UTC−11 to
+prove the calendar date never shifts.
 
 ## What's built
 
